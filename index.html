@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 주변 공사맛집</title>
+<meta name="claude:search" content="현재 위치(GPS)를 기준으로 가까운 맛집을 거리순으로 추천하는 지도 앱입니다. 한식, 중식, 일식, 양식, 퓨전, 카페 같은 업종을 고르면 그 업종만 거리순으로 보여 주고, 식당을 누르면 구글 지도로 위치와 길찾기를 열 수 있습니다. 빨간 띠 머리말 아래 업종 버튼, 거리 목록, 지도가 놓인 모바일 우선 화면입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 식당 골목 간판처럼 바로 알아보는, 친근하고 빠른 도구
+   IDEA: 내 자리에서 가까운 순으로 늘어선 골목 간판 목록
+   PICTURE: 거리 막대가 붙은 식당 목록 + 고른 식당의 구글 지도
+   COLOUR and TYPE: 고추장 빨강 띠, 흰 바탕, 겨자색 강조 / Do Hyeon 제목 + Noto Sans KR
+   LAYOUT: 띠 머리말, 업종 칩, 넓은 화면은 목록|지도 두 칸, 좁으면 지도 위 목록 아래 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17110f);--ink:light-dark(#22160f,#f6ece6);--mut:light-dark(#76655b,#b8a69b);--red:#c8361f;--red2:light-dark(#fbe9e5,#3a1d17);--mus:#f2b705;--line:light-dark(#eee2db,#33251f);--card:light-dark(#fff,#211815)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--red);color:#fff;padding:clamp(20px,3vw,36px) max(5vw,16px) 22px}
+.hw{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-end;justify-content:space-between}
+h1{font:400 clamp(32px,5vw,48px)/1.05 "Do Hyeon",sans-serif;margin:0;text-wrap:balance}
+.sub{margin:6px 0 0;opacity:.9;font-size:15px}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px;cursor:pointer}
+button:focus-visible,select:focus-visible,a:focus-visible,li:focus-visible{outline:3px solid var(--mus);outline-offset:2px}
+.loc{background:var(--mus);color:#22160f;border:0;padding:0 20px;font-weight:700}
+.status{max-width:1240px;margin:12px auto 0;font-size:14px;color:#fff;opacity:.95}
+.manual{max-width:1240px;margin:10px auto 0;display:none;gap:8px;flex-wrap:wrap}
+.manual.on{display:flex}
+.manual select{background:#fff;color:#22160f;border:0;padding:0 10px;max-width:100%}
+.chips{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(5vw,16px)}
+.chips .in{max-width:1240px;margin:0 auto;display:flex;gap:8px;overflow-x:auto}
+.chip{flex:none;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;font-weight:600}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip small{font-weight:400;opacity:.7;margin-left:4px}
+main{max-width:1240px;margin:0 auto;padding:16px max(5vw,16px) 40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px;align-items:start}
+.mapbox{position:sticky;top:76px;border-radius:16px;overflow:hidden;background:var(--red2);border:1px solid var(--line)}
+.mapbox iframe{display:block;width:100%;height:min(62vh,560px);border:0}
+.mapinfo{padding:14px 16px;background:var(--card)}
+.mapinfo h2{font:400 26px/1.1 "Do Hyeon",sans-serif;margin:0 0 4px}
+.mapinfo p{margin:0 0 10px;color:var(--mut);font-size:14px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;text-decoration:none;font-weight:700;background:var(--red);color:#fff}
+.acts a.g{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.empty{padding:40px 16px;text-align:center;color:var(--mut)}
+.meta{font-size:14px;color:var(--mut);margin:0 0 10px}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:4px 12px;padding:12px 10px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:10px}
+li:hover{background:var(--red2)}li.sel{background:var(--red2);box-shadow:inset 4px 0 0 var(--red)}
+.rk{font:400 22px/1.2 "Do Hyeon",sans-serif;color:var(--red);text-align:right}
+.nm{font-weight:700;font-size:17px}
+.tg{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--line);margin-left:6px;vertical-align:2px}
+.ad,.mn{grid-column:2/4;font-size:14px;color:var(--mut)}
+.mn{color:var(--ink)}
+.dist{font-weight:700;white-space:nowrap;text-align:right}
+.bar{grid-column:2/4;height:4px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--mus)}
+.more{margin:16px auto 0;display:block;background:var(--card);color:var(--ink);border:1.5px solid var(--line);padding:0 24px;font-weight:600}
+.note{font-size:13px;color:var(--mut);margin-top:18px}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}.mapbox{position:static;order:-1}.mapbox iframe{height:36vh}}
+@media(prefers-reduced-motion:no-preference){li{transition:background .15s}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hw">
+    <div><h1>내 주변 공사맛집</h1><p class="sub">한국국토정보공사 공사맛집 리스트 2,013곳 · 지금 여기서 가까운 순서로</p></div>
+    <button class="loc" id="locBtn" type="button">내 위치로 찾기</button>
+  </div>
+  <p class="status" id="status" role="status">위치를 불러오는 중이에요…</p>
+  <div class="manual" id="manual">
+    <select id="sido" aria-label="시·도"></select>
+    <select id="sgg" aria-label="시·군·구"></select>
+  </div>
+</header>
+<nav class="chips" aria-label="업종"><div class="in" id="chips"></div></nav>
+<main>
+  <section aria-label="추천 목록">
+    <p class="meta" id="meta"></p>
+    <ol id="list"></ol>
+    <button class="more" id="more" type="button" hidden>더 보기</button>
+    <p class="note">거리는 직선거리예요. 식당 좌표는 주소의 읍·면·동(없으면 시·군·구) 중심점으로 잡은 값이라 실제와 몇 km 차이 날 수 있어요. 정확한 위치는 구글 지도 버튼으로 확인하세요.</p>
+  </section>
+  <aside class="mapbox" id="mapbox"><div class="empty">목록에서 식당을 누르면 구글 지도가 여기에 떠요.</div></aside>
+</main>
+<script>
+{
+const CATS=['전체','한식','중식','일식','양식','퓨전','카페'];
+const PAGE=20;
+let places=[],me=null,cat='전체',shown=PAGE,selId=null,sorted=[];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rad=d=>d*Math.PI/180;
+const hav=(a,b,c,d)=>{const x=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 12742*Math.asin(Math.sqrt(x))};
+const fmt=k=>k<1?Math.round(k*1000)+' m':k<10?k.toFixed(1)+' km':Math.round(k)+' km';
+const gq=p=>encodeURIComponent(p.name+' '+p.addr);
+function save(){try{localStorage.setItem('mj-cat',cat)}catch(e){}}
+try{const c=localStorage.getItem('mj-cat');if(CATS.includes(c))cat=c}catch(e){}
+
+function chips(){
+  const n=c=>c==='전체'?places.length:places.filter(p=>p.cat===c).length;
+  $('chips').innerHTML=CATS.map(c=>`<button class="chip" type="button" data-c="${c}" aria-pressed="${c===cat}">${c}<small>${n(c)}</small></button>`).join('');
+}
+function render(){
+  if(!me){$('list').innerHTML='';$('meta').textContent='';$('more').hidden=true;return}
+  const pool=cat==='전체'?places:places.filter(p=>p.cat===cat);
+  sorted=pool.map(p=>({...p,d:hav(me.lat,me.lng,p.lat,p.lng)})).sort((a,b)=>a.d-b.d||a.name.localeCompare(b.name,'ko'));
+  const top=sorted.slice(0,shown),max=top.length?top[top.length-1].d||1:1;
+  $('meta').textContent=`${me.label} 기준 · ${cat==='전체'?'모든 업종':cat} ${sorted.length}곳 중 가까운 ${top.length}곳`;
+  $('list').innerHTML=top.length?top.map((p,i)=>`<li tabindex="0" data-id="${esc(p.id)}" class="${p.id===selId?'sel':''}">
+    <span class="rk">${i+1}</span><span class="nm">${esc(p.name)}<span class="tg">${esc(p.cat)}</span></span><span class="dist">약 ${fmt(p.d)}</span>
+    ${p.menu?`<span class="mn">${esc(p.menu)}</span>`:''}<span class="ad">${esc(p.addr)}</span>
+    <span class="bar"><i style="width:${Math.max(3,Math.round(p.d/max*100))}%"></i></span></li>`).join(''):'<div class="empty">이 업종에는 식당이 없어요.</div>';
+  $('more').hidden=shown>=sorted.length;
+  if(!selId&&top[0])pick(top[0].id,false);
+}
+function pick(id,scroll=true){
+  const p=places.find(x=>x.id===id);if(!p)return;selId=id;
+  for(const li of document.querySelectorAll('#list li'))li.classList.toggle('sel',li.dataset.id===id);
+  const d=me?hav(me.lat,me.lng,p.lat,p.lng):null;
+  const dir=`https://www.google.com/maps/dir/?api=1${me&&me.gps?`&origin=${me.lat},${me.lng}`:''}&destination=${gq(p)}`;
+  $('mapbox').innerHTML=`<iframe title="${esc(p.name)} 구글 지도" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q=${gq(p)}&z=16&hl=ko&output=embed"></iframe>
+   <div class="mapinfo"><h2>${esc(p.name)}</h2><p>${esc(p.cat)}${p.menu?' · '+esc(p.menu):''} · ${esc(p.addr)}${d!=null?' · 약 '+fmt(d):''}</p>
+   <div class="acts"><a href="https://www.google.com/maps/search/?api=1&query=${gq(p)}" target="_blank" rel="noopener">구글 지도에서 보기</a><a class="g" href="${dir}" target="_blank" rel="noopener">길찾기</a></div></div>`;
+  if(scroll&&matchMedia('(max-width:820px)').matches)$('mapbox').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function setMe(lat,lng,label,gps){me={lat,lng,label,gps};shown=PAGE;selId=null;render()}
+
+function regions(){
+  const m={};for(const p of places){if(!p.region)continue;(m[p.region]??=[]).push(p)}
+  const by={};for(const [k,ps] of Object.entries(m)){const [s,...g]=k.split(' ');(by[s]??={})[g.join(' ')]=[ps.reduce((a,p)=>a+p.lat,0)/ps.length,ps.reduce((a,p)=>a+p.lng,0)/ps.length]}
+  const sidos=Object.keys(by).sort((a,b)=>a.localeCompare(b,'ko'));
+  $('sido').innerHTML='<option value="">시·도 선택</option>'+sidos.map(s=>`<option>${esc(s)}</option>`).join('');
+  $('sido').onchange=()=>{const g=by[$('sido').value]||{};$('sgg').innerHTML='<option value="">시·군·구 선택</option>'+Object.keys(g).sort((a,b)=>a.localeCompare(b,'ko')).map(k=>`<option>${esc(k)}</option>`).join('')};
+  $('sgg').onchange=()=>{const s=$('sido').value,k=$('sgg').value,c=by[s]?.[k];if(c)setMe(c[0],c[1],`${s} ${k}`,false)};
+  $('sido').onchange();
+}
+function manual(msg){$('status').textContent=msg+' 아래에서 지역을 골라 주세요.';$('manual').classList.add('on')}
+function locate(){
+  if(!('geolocation' in navigator)){manual('이 브라우저는 위치를 지원하지 않아요.');return}
+  $('status').textContent='위치를 불러오는 중이에요…';
+  navigator.geolocation.getCurrentPosition(
+    pos=>{const {latitude:a,longitude:b,accuracy:r}=pos.coords;$('status').textContent=`현재 위치를 찾았어요 (오차 약 ${fmt(r/1000)}).`;$('manual').classList.remove('on');setMe(a,b,'내 위치',true)},
+    err=>manual(err.code===1?'위치 권한이 거부됐어요.':'위치를 찾지 못했어요.'),
+    {enableHighAccuracy:true,timeout:12000,maximumAge:60000});
+}
+$('locBtn').onclick=locate;
+$('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;cat=b.dataset.c;save();shown=PAGE;selId=null;chips();render()};
+$('list').onclick=e=>{const li=e.target.closest('li');if(li)pick(li.dataset.id)};
+$('list').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){const li=e.target.closest('li');if(li){e.preventDefault();pick(li.dataset.id)}}};
+$('more').onclick=()=>{shown+=PAGE;render()};
+
+fetch('places.json').then(r=>r.json()).then(rows=>{
+  places=rows.filter(r=>r[5]!=null).map(r=>({id:r[0],name:r[1],cat:r[2],addr:r[3],menu:r[4],lat:r[5],lng:r[6],prec:r[7],region:r[8]}));
+  chips();regions();locate();
+}).catch(()=>{$('status').textContent='식당 데이터를 불러오지 못했어요. 새로고침해 주세요.'});
+}
+</script>
+</body>
+</html>

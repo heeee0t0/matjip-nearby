@@ -6,6 +6,7 @@
 <title>내 주변 공사맛집</title>
 <meta name="claude:search" content="현재 위치(GPS)를 기준으로 가까운 맛집을 거리순으로 추천하는 지도 앱입니다. 한식, 중식, 일식, 양식, 퓨전, 카페 같은 업종을 고르면 그 업종만 거리순으로 보여 주고, 식당을 누르면 구글 지도로 위치와 길찾기를 열 수 있습니다. 빨간 띠 머리말 아래 업종 버튼, 거리 목록, 지도가 놓인 모바일 우선 화면입니다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 식당 골목 간판처럼 바로 알아보는, 친근하고 빠른 도구
@@ -25,6 +26,8 @@ button,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px;cur
 button:focus-visible,select:focus-visible,a:focus-visible,li:focus-visible{outline:3px solid var(--mus);outline-offset:2px}
 .loc{background:var(--mus);color:#22160f;border:0;padding:0 20px;font-weight:700}
 .status{max-width:1240px;margin:12px auto 0;font-size:14px;color:#fff;opacity:.95}
+.status button{margin-left:8px;min-height:36px;background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.7);padding:0 12px;font-size:14px;font-weight:600}
+#lmap{height:min(62vh,560px)}@media(max-width:820px){#lmap{height:42vh}}
 .manual{max-width:1240px;margin:10px auto 0;display:none;gap:8px;flex-wrap:wrap}
 .manual.on{display:flex}
 .manual select{background:#fff;color:#22160f;border:0;padding:0 10px;max-width:100%}
@@ -66,7 +69,7 @@ li:hover{background:var(--red2)}li.sel{background:var(--red2);box-shadow:inset 4
     <div><h1>내 주변 공사맛집</h1><p class="sub">한국국토정보공사 공사맛집 리스트 2,013곳 · 지금 여기서 가까운 순서로</p></div>
     <button class="loc" id="locBtn" type="button">내 위치로 찾기</button>
   </div>
-  <p class="status" id="status" role="status">위치를 불러오는 중이에요…</p>
+  <p class="status"><span id="status" role="status">위치를 불러오는 중이에요…</span><button type="button" id="meBtn" hidden>내 위치 지도에서 확인</button></p>
   <div class="manual" id="manual">
     <select id="sido" aria-label="시·도"></select>
     <select id="sgg" aria-label="시·군·구"></select>
@@ -111,7 +114,7 @@ function render(){
     ${p.menu?`<span class="mn">${esc(p.menu)}</span>`:''}<span class="ad">${esc(p.addr)}</span>
     <span class="bar"><i style="width:${Math.max(3,Math.round(p.d/max*100))}%"></i></span></li>`).join(''):'<div class="empty">이 업종에는 식당이 없어요.</div>';
   $('more').hidden=shown>=sorted.length;
-  if(!selId&&top[0])pick(top[0].id,false);
+  if(!selId&&top[0]&&!document.getElementById('lmap'))pick(top[0].id,false);
 }
 function pick(id,scroll=true){
   const p=places.find(x=>x.id===id);if(!p)return;selId=id;
@@ -123,7 +126,7 @@ function pick(id,scroll=true){
    <div class="acts"><a href="https://www.google.com/maps/search/?api=1&query=${gq(p)}" target="_blank" rel="noopener">구글 지도에서 보기</a><a class="g" href="${dir}" target="_blank" rel="noopener">길찾기</a></div></div>`;
   if(scroll&&matchMedia('(max-width:820px)').matches)$('mapbox').scrollIntoView({behavior:'smooth',block:'start'});
 }
-function setMe(lat,lng,label,gps){me={lat,lng,label,gps};shown=PAGE;selId=null;render()}
+function setMe(lat,lng,label,gps,acc=0,t=''){me={lat,lng,label,gps,acc,t};shown=PAGE;selId=null;render()}
 
 function regions(){
   const m={};for(const p of places){if(!p.region)continue;(m[p.region]??=[]).push(p)}
@@ -131,17 +134,46 @@ function regions(){
   const sidos=Object.keys(by).sort((a,b)=>a.localeCompare(b,'ko'));
   $('sido').innerHTML='<option value="">시·도 선택</option>'+sidos.map(s=>`<option>${esc(s)}</option>`).join('');
   $('sido').onchange=()=>{const g=by[$('sido').value]||{};$('sgg').innerHTML='<option value="">시·군·구 선택</option>'+Object.keys(g).sort((a,b)=>a.localeCompare(b,'ko')).map(k=>`<option>${esc(k)}</option>`).join('')};
-  $('sgg').onchange=()=>{const s=$('sido').value,k=$('sgg').value,c=by[s]?.[k];if(c)setMe(c[0],c[1],`${s} ${k}`,false)};
+  $('sgg').onchange=()=>{const s=$('sido').value,k=$('sgg').value,c=by[s]?.[k];if(c)setMe(c[0],c[1],`${s} ${k} 중심`,false)};
   $('sido').onchange();
 }
-function manual(msg){$('status').textContent=msg+' 아래에서 지역을 골라 주세요.';$('manual').classList.add('on')}
+function manual(msg){$('status').textContent=msg+' 아래에서 지역을 고르거나 지도에서 직접 찍어 주세요.';$('manual').classList.add('on');$('meBtn').hidden=false}
+let L_=null;
+function leaflet(){return L_||(L_=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';sc.onload=()=>ok(window.L);sc.onerror=no;document.head.appendChild(sc)}))}
+function showMe(){
+  const c=me||{lat:36.35,lng:127.8,label:'',acc:0};
+  $('mapbox').innerHTML=`<div id="lmap" aria-label="내 위치 지도"></div><div class="mapinfo"><h2>${me?esc(me.label):'위치 없음'}</h2>
+   <p>${me?`위도 ${me.lat.toFixed(6)}, 경도 ${me.lng.toFixed(6)}${me.acc?` · 오차 반경 약 ${fmt(me.acc/1000)} (연한 빨간 원)`:''}${me.t?` · ${me.t} 측정`:''}`:''}<br>위치가 틀리면 지도에서 실제 위치를 눌러 주세요. 그 지점 기준으로 다시 추천해요. 노란 점은 목록에 있는 식당의 대략 위치예요.</p>
+   <div class="acts"><a class="g" href="https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}" target="_blank" rel="noopener">구글 지도에서 이 좌표 보기</a></div></div>`;
+  if(matchMedia('(max-width:820px)').matches)$('mapbox').scrollIntoView({behavior:'smooth',block:'start'});
+  leaflet().then(L=>{
+    const m=L.map('lmap').setView([c.lat,c.lng],me?(me.acc>5000?11:15):7);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(m);
+    for(const p of sorted.slice(0,shown))L.circleMarker([p.lat,p.lng],{radius:6,color:'#8a6a00',fillColor:'#f2b705',fillOpacity:.9,weight:1}).addTo(m).bindTooltip(p.name);
+    if(me){if(me.acc){const ci=L.circle([me.lat,me.lng],{radius:me.acc,color:'#c8361f',weight:1,fillOpacity:.12}).addTo(m);m.fitBounds(ci.getBounds(),{maxZoom:16})}
+      L.circleMarker([me.lat,me.lng],{radius:8,color:'#fff',weight:3,fillColor:'#c8361f',fillOpacity:1}).addTo(m)}
+    m.on('click',e=>{$('status').textContent='지도에서 고른 위치 기준으로 추천해요.';setMe(e.latlng.lat,e.latlng.lng,'지도에서 고른 위치',true,0);showMe()});
+  }).catch(()=>{$('lmap').textContent='지도를 불러오지 못했어요.'});
+}
+$('meBtn').onclick=showMe;
 function locate(){
   if(!('geolocation' in navigator)){manual('이 브라우저는 위치를 지원하지 않아요.');return}
   $('status').textContent='위치를 불러오는 중이에요…';
-  navigator.geolocation.getCurrentPosition(
-    pos=>{const {latitude:a,longitude:b,accuracy:r}=pos.coords;$('status').textContent=`현재 위치를 찾았어요 (오차 약 ${fmt(r/1000)}).`;$('manual').classList.remove('on');setMe(a,b,'내 위치',true)},
-    err=>manual(err.code===1?'위치 권한이 거부됐어요.':'위치를 찾지 못했어요.'),
-    {enableHighAccuracy:true,timeout:12000,maximumAge:60000});
+  let best=null,tm=null;
+  const done=()=>{navigator.geolocation.clearWatch(w);clearTimeout(tm)};
+  const w=navigator.geolocation.watchPosition(pos=>{
+      const {latitude:a,longitude:b,accuracy:r}=pos.coords;
+      if(best!=null&&r>=best)return; best=r;
+      const t=new Date(pos.timestamp).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      $('status').textContent=`현재 위치를 찾았어요 (오차 약 ${fmt(r/1000)}${r>1000?', 와이파이·IP 기반 추정일 수 있어요':''}).`;
+      $('manual').classList.remove('on');$('meBtn').hidden=false;
+      setMe(a,b,'내 위치',true,r,t);
+      if(document.getElementById('lmap'))showMe();
+      if(r<=30)done();
+    },
+    err=>{if(best==null)manual(err.code===1?'위치 권한이 거부됐어요.':'위치를 찾지 못했어요.')},
+    {enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  tm=setTimeout(done,20000);
 }
 $('locBtn').onclick=locate;
 $('chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;cat=b.dataset.c;save();shown=PAGE;selId=null;chips();render()};
